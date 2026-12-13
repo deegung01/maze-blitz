@@ -1,51 +1,138 @@
 """Solver for the 64-Maze Blitz batch format."""
 
 import os
+from array import array
 
 
 def shortest_path(grid, width, start, exit_):
-    """BFS over flat indices on a wall-padded grid; wall byte 35 marks visited."""
-    grid[start] = 35
-    queue = [start]
-    head = 0
-    append = queue.append
-    up = -width
-    down = width
-    distance = 0
-    remaining = 1
+    """Bidirectional BFS over flat indices on a wall-padded grid.
 
-    while True:
-        while remaining:
-            index = queue[head]
-            head += 1
-            remaining -= 1
-            if index == exit_:
-                return distance
+    Two distance arrays hold the forward (from S) and backward (from E)
+    distances; -1 means unvisited. The smaller frontier is expanded one
+    full level at a time, and a crossing records the total path length.
+    """
+    if start == exit_:
+        return 0
 
-            neighbor = index + up
-            if grid[neighbor] != 35:
-                grid[neighbor] = 35
-                append(neighbor)
+    size = len(grid)
+    forward = array("i", [-1]) * size
+    backward = array("i", [-1]) * size
+    forward[start] = 0
+    backward[exit_] = 0
+    front = [start]
+    back = [exit_]
+    depth_front = 0
+    depth_back = 0
+    best = -1
 
-            neighbor = index + down
-            if grid[neighbor] != 35:
-                grid[neighbor] = 35
-                append(neighbor)
+    while front and back:
+        if best >= 0 and depth_front + depth_back >= best:
+            break
 
-            neighbor = index - 1
-            if grid[neighbor] != 35:
-                grid[neighbor] = 35
-                append(neighbor)
+        if len(front) <= len(back):
+            next_depth = depth_front + 1
+            nxt = []
+            push = nxt.append
+            for index in front:
+                neighbor = index - width
+                if forward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = backward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        forward[neighbor] = next_depth
+                        push(neighbor)
 
-            neighbor = index + 1
-            if grid[neighbor] != 35:
-                grid[neighbor] = 35
-                append(neighbor)
+                neighbor = index + width
+                if forward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = backward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        forward[neighbor] = next_depth
+                        push(neighbor)
 
-        distance += 1
-        remaining = len(queue) - head
-        if not remaining:
-            return -1
+                neighbor = index - 1
+                if forward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = backward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        forward[neighbor] = next_depth
+                        push(neighbor)
+
+                neighbor = index + 1
+                if forward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = backward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        forward[neighbor] = next_depth
+                        push(neighbor)
+
+            depth_front = next_depth
+            front = nxt
+        else:
+            next_depth = depth_back + 1
+            nxt = []
+            push = nxt.append
+            for index in back:
+                neighbor = index - width
+                if backward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = forward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        backward[neighbor] = next_depth
+                        push(neighbor)
+
+                neighbor = index + width
+                if backward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = forward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        backward[neighbor] = next_depth
+                        push(neighbor)
+
+                neighbor = index - 1
+                if backward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = forward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        backward[neighbor] = next_depth
+                        push(neighbor)
+
+                neighbor = index + 1
+                if backward[neighbor] < 0 and grid[neighbor] != 35:
+                    other = forward[neighbor]
+                    if other >= 0:
+                        candidate = next_depth + other
+                        if best < 0 or candidate < best:
+                            best = candidate
+                    else:
+                        backward[neighbor] = next_depth
+                        push(neighbor)
+
+            depth_back = next_depth
+            back = nxt
+
+    return best
 
 
 def solve(data):
