@@ -1,31 +1,33 @@
 """Solver for the 64-Maze Blitz batch format."""
 
 import os
-from collections import deque
 
 
 def shortest_path(grid, width, start, exit_):
-    """BFS over flat integer indices on a wall-padded grid; 35 marks visited."""
+    """BFS over flat indices on a wall-padded grid; wall byte 35 marks visited."""
     grid[start] = 35
-    queue = deque((start,))
+    queue = [start]
+    head = 0
     append = queue.append
-    popleft = queue.popleft
+    up = -width
+    down = width
     distance = 0
     remaining = 1
 
     while True:
         while remaining:
-            index = popleft()
+            index = queue[head]
+            head += 1
             remaining -= 1
             if index == exit_:
                 return distance
 
-            neighbor = index - width
+            neighbor = index + up
             if grid[neighbor] != 35:
                 grid[neighbor] = 35
                 append(neighbor)
 
-            neighbor = index + width
+            neighbor = index + down
             if grid[neighbor] != 35:
                 grid[neighbor] = 35
                 append(neighbor)
@@ -41,7 +43,7 @@ def shortest_path(grid, width, start, exit_):
                 append(neighbor)
 
         distance += 1
-        remaining = len(queue)
+        remaining = len(queue) - head
         if not remaining:
             return -1
 
@@ -56,15 +58,18 @@ def solve(data):
         rows = int(tokens[position])
         width = int(tokens[position + 1])
         position += 2
-        maze_rows = tokens[position : position + rows]
-        position += rows
         padded_width = width + 2
-        wall = b"#" * padded_width
-        grid = bytearray(
-            wall + b"".join(b"#" + row + b"#" for row in maze_rows) + wall
-        )
-        start = grid.find(b"S")
-        exit_ = grid.find(b"E")
+        grid = bytearray(b"#" * (padded_width * (rows + 2)))
+
+        offset = padded_width + 1
+        end = position + rows
+        while position < end:
+            grid[offset : offset + width] = tokens[position]
+            offset += padded_width
+            position += 1
+
+        start = grid.find(83)
+        exit_ = grid.find(69)
         answers.append(str(shortest_path(grid, padded_width, start, exit_)))
 
     return "\n".join(answers)
