@@ -4,66 +4,68 @@ import os
 from collections import deque
 
 
-def shortest_path(grid, rows, width, start, exit_):
-    """Return the shortest four-neighbor path in one flat, row-major grid."""
-    size = rows * width
+def shortest_path(grid, width, start, exit_):
+    """BFS over flat integer indices on a wall-padded grid; 35 marks visited."""
     grid[start] = 35
     queue = deque((start,))
     append = queue.append
     popleft = queue.popleft
     distance = 0
+    remaining = 1
 
-    while queue:
-        for _ in range(len(queue)):
+    while True:
+        while remaining:
             index = popleft()
+            remaining -= 1
             if index == exit_:
                 return distance
 
             neighbor = index - width
-            if neighbor >= 0 and grid[neighbor] != 35:
+            if grid[neighbor] != 35:
                 grid[neighbor] = 35
                 append(neighbor)
 
             neighbor = index + width
-            if neighbor < size and grid[neighbor] != 35:
+            if grid[neighbor] != 35:
                 grid[neighbor] = 35
                 append(neighbor)
 
-            column = index % width
-            if column:
-                neighbor = index - 1
-                if grid[neighbor] != 35:
-                    grid[neighbor] = 35
-                    append(neighbor)
+            neighbor = index - 1
+            if grid[neighbor] != 35:
+                grid[neighbor] = 35
+                append(neighbor)
 
-            if column != width - 1:
-                neighbor = index + 1
-                if grid[neighbor] != 35:
-                    grid[neighbor] = 35
-                    append(neighbor)
+            neighbor = index + 1
+            if grid[neighbor] != 35:
+                grid[neighbor] = 35
+                append(neighbor)
 
         distance += 1
-
-    return -1
+        remaining = len(queue)
+        if not remaining:
+            return -1
 
 
 def solve(data):
-    lines = data.splitlines()
-    count = int(lines[0])
-    line_index = 1
+    tokens = data.split()
+    count = int(tokens[0])
+    position = 1
     answers = []
 
     for _ in range(count):
-        header = lines[line_index]
-        line_index += 1
-        separator = header.find(b" ")
-        rows = int(header[:separator])
-        width = int(header[separator + 1 :])
-        grid = bytearray(b"".join(lines[line_index : line_index + rows]))
-        line_index += rows
+        rows = int(tokens[position])
+        width = int(tokens[position + 1])
+        position += 2
+        maze_rows = tokens[position : position + rows]
+        position += rows
+        padded_width = width + 2
+        wall = b"#" * padded_width
+        grid = bytearray(
+            wall + b"".join(b"#" + row + b"#" for row in maze_rows) + wall
+        )
         start = grid.find(b"S")
         exit_ = grid.find(b"E")
-        answers.append(str(shortest_path(grid, rows, width, start, exit_)))
+        answers.append(str(shortest_path(grid, padded_width, start, exit_)))
 
     return "\n".join(answers)
 
