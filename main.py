@@ -4,19 +4,46 @@ import os
 from array import array
 
 
+try:
+    _TYPECODE = "h" if array("h").itemsize == 2 else "i"
+except (ValueError, OverflowError):
+    _TYPECODE = "i"
+
+_ITEMSIZE = array(_TYPECODE).itemsize
+
+_TABLE = bytearray([255]) * 256
+_TABLE[35] = 254
+_TABLE = bytes(_TABLE)
+
+
+def _base_grid(grid):
+    """Build a distance skeleton: open cells -1, walls -2."""
+    size = len(grid)
+    bytes_per = _ITEMSIZE
+    tagged = grid.translate(_TABLE)
+    buffer = bytearray(size * bytes_per)
+    buffer[0::bytes_per] = tagged
+    for index in range(1, bytes_per):
+        buffer[index::bytes_per] = b"\xff" * size
+    base = array(_TYPECODE)
+    base.frombytes(buffer)
+    return base
+
+
 def shortest_path(grid, width, start, exit_):
     """Bidirectional BFS over flat indices on a wall-padded grid.
 
-    Two distance arrays hold the forward (from S) and backward (from E)
-    distances; -1 means unvisited. The smaller frontier is expanded one
-    full level at a time, and a crossing records the total path length.
+    The distance skeleton marks open cells with -1 and walls with -2, so no
+    separate wall lookup is needed. Two signed 16-bit arrays hold the forward
+    and backward distances. The smaller frontier is expanded one full level at
+    a time and any crossing records the total path length.
     """
     if start == exit_:
         return 0
 
-    size = len(grid)
-    forward = array("i", [-1]) * size
-    backward = array("i", [-1]) * size
+    base = _base_grid(grid)
+    forward = array(_TYPECODE, base)
+    backward = array(_TYPECODE, base)
     forward[start] = 0
     backward[exit_] = 0
     front = [start]
@@ -25,111 +52,131 @@ def shortest_path(grid, width, start, exit_):
     depth_back = 0
     best = -1
 
+    f = forward
+    b = backward
+    step = width
+
     while front and back:
         if best >= 0 and depth_front + depth_back >= best:
             break
 
         if len(front) <= len(back):
-            next_depth = depth_front + 1
+            depth = depth_front + 1
             nxt = []
             push = nxt.append
             for index in front:
-                neighbor = index - width
-                if forward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = backward[neighbor]
+                neighbor = index - step
+                value = f[neighbor]
+                if value == -1:
+                    other = b[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        f[neighbor] = depth
                     else:
-                        forward[neighbor] = next_depth
+                        f[neighbor] = depth
                         push(neighbor)
 
-                neighbor = index + width
-                if forward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = backward[neighbor]
+                neighbor = index + step
+                value = f[neighbor]
+                if value == -1:
+                    other = b[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        f[neighbor] = depth
                     else:
-                        forward[neighbor] = next_depth
+                        f[neighbor] = depth
                         push(neighbor)
 
                 neighbor = index - 1
-                if forward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = backward[neighbor]
+                value = f[neighbor]
+                if value == -1:
+                    other = b[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        f[neighbor] = depth
                     else:
-                        forward[neighbor] = next_depth
+                        f[neighbor] = depth
                         push(neighbor)
 
                 neighbor = index + 1
-                if forward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = backward[neighbor]
+                value = f[neighbor]
+                if value == -1:
+                    other = b[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        f[neighbor] = depth
                     else:
-                        forward[neighbor] = next_depth
+                        f[neighbor] = depth
                         push(neighbor)
 
-            depth_front = next_depth
+            depth_front = depth
             front = nxt
         else:
-            next_depth = depth_back + 1
+            depth = depth_back + 1
             nxt = []
             push = nxt.append
             for index in back:
-                neighbor = index - width
-                if backward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = forward[neighbor]
+                neighbor = index - step
+                value = b[neighbor]
+                if value == -1:
+                    other = f[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        b[neighbor] = depth
                     else:
-                        backward[neighbor] = next_depth
+                        b[neighbor] = depth
                         push(neighbor)
 
-                neighbor = index + width
-                if backward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = forward[neighbor]
+                neighbor = index + step
+                value = b[neighbor]
+                if value == -1:
+                    other = f[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        b[neighbor] = depth
                     else:
-                        backward[neighbor] = next_depth
+                        b[neighbor] = depth
                         push(neighbor)
 
                 neighbor = index - 1
-                if backward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = forward[neighbor]
+                value = b[neighbor]
+                if value == -1:
+                    other = f[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        b[neighbor] = depth
                     else:
-                        backward[neighbor] = next_depth
+                        b[neighbor] = depth
                         push(neighbor)
 
                 neighbor = index + 1
-                if backward[neighbor] < 0 and grid[neighbor] != 35:
-                    other = forward[neighbor]
+                value = b[neighbor]
+                if value == -1:
+                    other = f[neighbor]
                     if other >= 0:
-                        candidate = next_depth + other
+                        candidate = depth + other
                         if best < 0 or candidate < best:
                             best = candidate
+                        b[neighbor] = depth
                     else:
-                        backward[neighbor] = next_depth
+                        b[neighbor] = depth
                         push(neighbor)
 
-            depth_back = next_depth
+            depth_back = depth
             back = nxt
 
     return best
