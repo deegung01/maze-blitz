@@ -2,6 +2,16 @@
 
 _TRANS_BIT = bytes(49 if i in (46, 83, 69) else 48 for i in range(256))
 
+_DOT16 = b"." * 16
+_HASH16 = b"#" * 16
+_S16 = bytes([101]) * 16
+_E16 = bytes([102]) * 16
+_DOT4 = b"." * 4
+_HASH4 = b"#" * 4
+_S4 = bytes([101]) * 4
+_E4 = bytes([102]) * 4
+_WALLNORM = bytes(35 if i == 10 else i for i in range(256))
+
 
 def _greedy_manhattan(block, w, s0, e0):
     """Zero-alloc diagonal-first Manhattan probe directly on raw bytes."""
@@ -50,6 +60,14 @@ def list_adaptive(block, w, s0, e0):
     e = e0 + w
     g[s] = 101
     g[e] = 102
+    n = len(g)
+    w16 = w * 16
+    w17 = w * 17
+    w15 = w * 15
+    w4 = w * 4
+    w5 = w * 5
+    w3 = w * 3
+    wall_view = bytes(g.translate(_WALLNORM))
     q1 = [s]
     q2 = [e]
     d = 0
@@ -118,14 +136,56 @@ def list_adaptive(block, w, s0, e0):
                 if cnt == 0:
                     return -1
                 u = nxt
-                if step == 1 or step == -1:
-                    while g[u + step] == 46 and g[u + w] < 46 and g[u - w] < 46:
-                        u += step
+                if step == 1:
+                    while g[u + 1:u + 17] == _DOT16 and wall_view[u - w:u + 16 - w] == _HASH16 and wall_view[u + w:u + 16 + w] == _HASH16:
+                        g[u + 1:u + 17] = _S16
+                        u += 16
+                        d += 16
+                    while g[u + 1:u + 5] == _DOT4 and wall_view[u - w:u + 4 - w] == _HASH4 and wall_view[u + w:u + 4 + w] == _HASH4:
+                        g[u + 1:u + 5] = _S4
+                        u += 4
+                        d += 4
+                    while g[u + 1] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u += 1
+                        g[u] = 101
+                        d += 1
+                elif step == -1:
+                    while u >= 16 + w and g[u - 16:u] == _DOT16 and wall_view[u - 15 - w:u + 1 - w] == _HASH16 and wall_view[u - 15 + w:u + 1 + w] == _HASH16:
+                        g[u - 16:u] = _S16
+                        u -= 16
+                        d += 16
+                    while u >= 4 + w and g[u - 4:u] == _DOT4 and wall_view[u - 3 - w:u + 1 - w] == _HASH4 and wall_view[u - 3 + w:u + 1 + w] == _HASH4:
+                        g[u - 4:u] = _S4
+                        u -= 4
+                        d += 4
+                    while g[u - 1] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u -= 1
+                        g[u] = 101
+                        d += 1
+                elif step == w:
+                    while u + w16 < n and g[u + w:u + w17:w] == _DOT16 and wall_view[u - 1:u + w16 - 1:w] == _HASH16 and wall_view[u + 1:u + w16 + 1:w] == _HASH16:
+                        g[u + w:u + w17:w] = _S16
+                        u += w16
+                        d += 16
+                    while u + w4 < n and g[u + w:u + w5:w] == _DOT4 and wall_view[u - 1:u + w4 - 1:w] == _HASH4 and wall_view[u + 1:u + w4 + 1:w] == _HASH4:
+                        g[u + w:u + w5:w] = _S4
+                        u += w4
+                        d += 4
+                    while g[u + w] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u += w
                         g[u] = 101
                         d += 1
                 else:
-                    while g[u + step] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
-                        u += step
+                    while u >= w16 + 1 and g[u - w16:u:w] == _DOT16 and wall_view[u - w15 - 1:u + w - 1:w] == _HASH16 and wall_view[u - w15 + 1:u + w + 1:w] == _HASH16:
+                        g[u - w16:u:w] = _S16
+                        u -= w16
+                        d += 16
+                    while u >= w4 + 1 and g[u - w4:u:w] == _DOT4 and wall_view[u - w3 - 1:u + w - 1:w] == _HASH4 and wall_view[u - w3 + 1:u + w + 1:w] == _HASH4:
+                        g[u - w4:u:w] = _S4
+                        u -= w4
+                        d += 4
+                    while g[u - w] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u -= w
                         g[u] = 101
                         d += 1
             else:
@@ -193,14 +253,56 @@ def list_adaptive(block, w, s0, e0):
                 if cnt == 0:
                     return -1
                 u = nxt
-                if step == 1 or step == -1:
-                    while g[u + step] == 46 and g[u + w] < 46 and g[u - w] < 46:
-                        u += step
+                if step == 1:
+                    while g[u + 1:u + 17] == _DOT16 and wall_view[u - w:u + 16 - w] == _HASH16 and wall_view[u + w:u + 16 + w] == _HASH16:
+                        g[u + 1:u + 17] = _E16
+                        u += 16
+                        d += 16
+                    while g[u + 1:u + 5] == _DOT4 and wall_view[u - w:u + 4 - w] == _HASH4 and wall_view[u + w:u + 4 + w] == _HASH4:
+                        g[u + 1:u + 5] = _E4
+                        u += 4
+                        d += 4
+                    while g[u + 1] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u += 1
+                        g[u] = 102
+                        d += 1
+                elif step == -1:
+                    while u >= 16 + w and g[u - 16:u] == _DOT16 and wall_view[u - 15 - w:u + 1 - w] == _HASH16 and wall_view[u - 15 + w:u + 1 + w] == _HASH16:
+                        g[u - 16:u] = _E16
+                        u -= 16
+                        d += 16
+                    while u >= 4 + w and g[u - 4:u] == _DOT4 and wall_view[u - 3 - w:u + 1 - w] == _HASH4 and wall_view[u - 3 + w:u + 1 + w] == _HASH4:
+                        g[u - 4:u] = _E4
+                        u -= 4
+                        d += 4
+                    while g[u - 1] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u -= 1
+                        g[u] = 102
+                        d += 1
+                elif step == w:
+                    while u + w16 < n and g[u + w:u + w17:w] == _DOT16 and wall_view[u - 1:u + w16 - 1:w] == _HASH16 and wall_view[u + 1:u + w16 + 1:w] == _HASH16:
+                        g[u + w:u + w17:w] = _E16
+                        u += w16
+                        d += 16
+                    while u + w4 < n and g[u + w:u + w5:w] == _DOT4 and wall_view[u - 1:u + w4 - 1:w] == _HASH4 and wall_view[u + 1:u + w4 + 1:w] == _HASH4:
+                        g[u + w:u + w5:w] = _E4
+                        u += w4
+                        d += 4
+                    while g[u + w] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u += w
                         g[u] = 102
                         d += 1
                 else:
-                    while g[u + step] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
-                        u += step
+                    while u >= w16 + 1 and g[u - w16:u:w] == _DOT16 and wall_view[u - w15 - 1:u + w - 1:w] == _HASH16 and wall_view[u - w15 + 1:u + w + 1:w] == _HASH16:
+                        g[u - w16:u:w] = _E16
+                        u -= w16
+                        d += 16
+                    while u >= w4 + 1 and g[u - w4:u:w] == _DOT4 and wall_view[u - w3 - 1:u + w - 1:w] == _HASH4 and wall_view[u - w3 + 1:u + w + 1:w] == _HASH4:
+                        g[u - w4:u:w] = _E4
+                        u -= w4
+                        d += 4
+                    while g[u - w] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u -= w
                         g[u] = 102
                         d += 1
             else:
