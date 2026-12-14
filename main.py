@@ -41,6 +41,42 @@ _BIT_TABLE[35] = 48
 _BIT_TABLE = bytes(_BIT_TABLE)
 
 
+def monotone(grid, width, start, exit_):
+    """A Manhattan-length path is optimal; find one with a capped monotone DFS."""
+    if start == exit_:
+        return 0
+    sr, sc = divmod(start, width)
+    er, ec = divmod(exit_, width)
+    dr = (er > sr) - (er < sr)
+    dc = (ec > sc) - (ec < sc)
+    if dr == 0 and dc == 0:
+        return None
+    man = abs(er - sr) + abs(ec - sc)
+    seen = bytearray(len(grid))
+    seen[start] = 1
+    stack = [start]
+    steps = 0
+    while stack:
+        index = stack.pop()
+        if index == exit_:
+            return man
+        row, col = divmod(index, width)
+        if dr and row != er:
+            nxt = index + dr * width
+            if grid[nxt] != 35 and not seen[nxt]:
+                seen[nxt] = 1
+                stack.append(nxt)
+        if dc and col != ec:
+            nxt = index + dc
+            if grid[nxt] != 35 and not seen[nxt]:
+                seen[nxt] = 1
+                stack.append(nxt)
+        steps += 1
+        if steps > 320:
+            return None
+    return None
+
+
 def bit_shortest(grid, width, start, exit_, limit):
     """One frontier, one big integer; exact distance by layer count."""
     if start == exit_:
@@ -53,25 +89,26 @@ def bit_shortest(grid, width, start, exit_, limit):
     seen = front
     avail = open_mask ^ front
     depth = 0
-    stall = 0
     wide = width + width
     while front:
         if front & exit_bit:
             return depth
+        horizontal = (front | (front << 2)) >> 1
+        vertical = (front | (front << wide)) >> width
+        front = (horizontal | vertical) & avail
+        avail ^= front
         depth += 1
-        if depth > limit:
+        if front & exit_bit:
+            return depth
+        if depth >= limit:
             return None
         horizontal = (front | (front << 2)) >> 1
         vertical = (front | (front << wide)) >> width
         front = (horizontal | vertical) & avail
         avail ^= front
-        if not depth & 3:
-            if front.bit_count() <= 3:
-                stall += 1
-                if stall >= 6:
-                    return None
-            else:
-                stall = 0
+        depth += 1
+        if depth > limit:
+            return None
     return -1
 
 
@@ -255,7 +292,9 @@ def solve(data):
         cols = padded_width - 2
         limit = rows + cols + 80
         answer = None
-        if start != exit_:
+        if grid.count(35) * 5 <= len(grid):
+            answer = monotone(grid, padded_width, start, exit_)
+        if answer is None and start != exit_:
             answer = bit_shortest(grid, padded_width, start, exit_, limit)
         if answer is None:
             answer = list_shortest(grid, padded_width, start, exit_)
