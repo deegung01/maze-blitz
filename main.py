@@ -54,19 +54,24 @@ def bit_shortest(grid, width, start, exit_, limit):
     avail = open_mask ^ front
     depth = 0
     stall = 0
+    wide = width + width
     while front:
         if front & exit_bit:
             return depth
         depth += 1
-        if depth > limit or stall >= 24:
+        if depth > limit:
             return None
-        front = ((front << 1) | (front >> 1) | (front << width) | (front >> width)) & avail
-        if front.bit_count() <= 3:
-            stall += 1
-        else:
-            stall = 0
-        seen |= front
+        horizontal = (front | (front << 2)) >> 1
+        vertical = (front | (front << wide)) >> width
+        front = (horizontal | vertical) & avail
         avail ^= front
+        if not depth & 3:
+            if front.bit_count() <= 3:
+                stall += 1
+                if stall >= 6:
+                    return None
+            else:
+                stall = 0
     return -1
 
 
