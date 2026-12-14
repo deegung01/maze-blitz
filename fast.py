@@ -2,6 +2,10 @@
 
 _TRANS_BIT = bytes(49 if i in (46, 83, 69) else 48 for i in range(256))
 
+_DOT64 = b"." * 64
+_HASH64 = b"#" * 64
+_S64 = bytes([101]) * 64
+_E64 = bytes([102]) * 64
 _DOT16 = b"." * 16
 _HASH16 = b"#" * 16
 _S16 = bytes([101]) * 16
@@ -61,6 +65,9 @@ def list_adaptive(block, w, s0, e0):
     g[s] = 101
     g[e] = 102
     n = len(g)
+    w64 = w * 64
+    w65 = w * 65
+    w63 = w * 63
     w16 = w * 16
     w17 = w * 17
     w15 = w * 15
@@ -137,6 +144,10 @@ def list_adaptive(block, w, s0, e0):
                     return -1
                 u = nxt
                 if step == 1:
+                    while g[u + 1:u + 65] == _DOT64 and wall_view[u - w:u + 64 - w] == _HASH64 and wall_view[u + w:u + 64 + w] == _HASH64:
+                        g[u + 1:u + 65] = _S64
+                        u += 64
+                        d += 64
                     while g[u + 1:u + 17] == _DOT16 and wall_view[u - w:u + 16 - w] == _HASH16 and wall_view[u + w:u + 16 + w] == _HASH16:
                         g[u + 1:u + 17] = _S16
                         u += 16
@@ -150,6 +161,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 101
                         d += 1
                 elif step == -1:
+                    while u >= 64 + w and g[u - 64:u] == _DOT64 and wall_view[u - 63 - w:u + 1 - w] == _HASH64 and wall_view[u - 63 + w:u + 1 + w] == _HASH64:
+                        g[u - 64:u] = _S64
+                        u -= 64
+                        d += 64
                     while u >= 16 + w and g[u - 16:u] == _DOT16 and wall_view[u - 15 - w:u + 1 - w] == _HASH16 and wall_view[u - 15 + w:u + 1 + w] == _HASH16:
                         g[u - 16:u] = _S16
                         u -= 16
@@ -163,6 +178,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 101
                         d += 1
                 elif step == w:
+                    while u + w64 < n and g[u + w:u + w65:w] == _DOT64 and wall_view[u - 1:u + w64 - 1:w] == _HASH64 and wall_view[u + 1:u + w64 + 1:w] == _HASH64:
+                        g[u + w:u + w65:w] = _S64
+                        u += w64
+                        d += 64
                     while u + w16 < n and g[u + w:u + w17:w] == _DOT16 and wall_view[u - 1:u + w16 - 1:w] == _HASH16 and wall_view[u + 1:u + w16 + 1:w] == _HASH16:
                         g[u + w:u + w17:w] = _S16
                         u += w16
@@ -176,6 +195,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 101
                         d += 1
                 else:
+                    while u >= w64 + 1 and g[u - w64:u:w] == _DOT64 and wall_view[u - w63 - 1:u + w - 1:w] == _HASH64 and wall_view[u - w63 + 1:u + w + 1:w] == _HASH64:
+                        g[u - w64:u:w] = _S64
+                        u -= w64
+                        d += 64
                     while u >= w16 + 1 and g[u - w16:u:w] == _DOT16 and wall_view[u - w15 - 1:u + w - 1:w] == _HASH16 and wall_view[u - w15 + 1:u + w + 1:w] == _HASH16:
                         g[u - w16:u:w] = _S16
                         u -= w16
@@ -254,6 +277,10 @@ def list_adaptive(block, w, s0, e0):
                     return -1
                 u = nxt
                 if step == 1:
+                    while g[u + 1:u + 65] == _DOT64 and wall_view[u - w:u + 64 - w] == _HASH64 and wall_view[u + w:u + 64 + w] == _HASH64:
+                        g[u + 1:u + 65] = _E64
+                        u += 64
+                        d += 64
                     while g[u + 1:u + 17] == _DOT16 and wall_view[u - w:u + 16 - w] == _HASH16 and wall_view[u + w:u + 16 + w] == _HASH16:
                         g[u + 1:u + 17] = _E16
                         u += 16
@@ -267,6 +294,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 102
                         d += 1
                 elif step == -1:
+                    while u >= 64 + w and g[u - 64:u] == _DOT64 and wall_view[u - 63 - w:u + 1 - w] == _HASH64 and wall_view[u - 63 + w:u + 1 + w] == _HASH64:
+                        g[u - 64:u] = _E64
+                        u -= 64
+                        d += 64
                     while u >= 16 + w and g[u - 16:u] == _DOT16 and wall_view[u - 15 - w:u + 1 - w] == _HASH16 and wall_view[u - 15 + w:u + 1 + w] == _HASH16:
                         g[u - 16:u] = _E16
                         u -= 16
@@ -280,6 +311,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 102
                         d += 1
                 elif step == w:
+                    while u + w64 < n and g[u + w:u + w65:w] == _DOT64 and wall_view[u - 1:u + w64 - 1:w] == _HASH64 and wall_view[u + 1:u + w64 + 1:w] == _HASH64:
+                        g[u + w:u + w65:w] = _E64
+                        u += w64
+                        d += 64
                     while u + w16 < n and g[u + w:u + w17:w] == _DOT16 and wall_view[u - 1:u + w16 - 1:w] == _HASH16 and wall_view[u + 1:u + w16 + 1:w] == _HASH16:
                         g[u + w:u + w17:w] = _E16
                         u += w16
@@ -293,6 +328,10 @@ def list_adaptive(block, w, s0, e0):
                         g[u] = 102
                         d += 1
                 else:
+                    while u >= w64 + 1 and g[u - w64:u:w] == _DOT64 and wall_view[u - w63 - 1:u + w - 1:w] == _HASH64 and wall_view[u - w63 + 1:u + w + 1:w] == _HASH64:
+                        g[u - w64:u:w] = _E64
+                        u -= w64
+                        d += 64
                     while u >= w16 + 1 and g[u - w16:u:w] == _DOT16 and wall_view[u - w15 - 1:u + w - 1:w] == _HASH16 and wall_view[u - w15 + 1:u + w + 1:w] == _HASH16:
                         g[u - w16:u:w] = _E16
                         u -= w16
@@ -404,6 +443,17 @@ def bit_bi_cum8(block, r, c, s_raw, e_raw):
     eb = 1 << (half - 1 - (e0 >> 1))
     me = int(b[0::2].translate(_TRANS_BIT), 2)
     mo = int(b[1::2].translate(_TRANS_BIT), 2)
+
+    if len(b) > 4000:
+        v_cnt = me.bit_count() + mo.bit_count()
+        e_cnt = (
+            (me & mo).bit_count()
+            + ((me << 1) & mo).bit_count()
+            + ((me >> m) & mo).bit_count()
+            + ((me << m1) & mo).bit_count()
+        )
+        if e_cnt < v_cnt:
+            return -2
 
     d = 0
     if sp != ep:

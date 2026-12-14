@@ -1,6 +1,9 @@
 """Solver for the 64-Maze Blitz batch format."""
 
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 try:
     from fast import solve as _fast_solve
