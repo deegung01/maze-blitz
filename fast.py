@@ -1,370 +1,444 @@
-"""Solver for the 64-Maze Blitz batch format.
+"""Zero-XOR bidirectional parity-packed bitboard BFS (bi_cum8) + corridor-zoom fallback."""
 
-Bidirectional parity-packed bitboard BFS in batches of eight layers per side
-("bi_cum8"), a one-step adjacency shortcut, and an exact list fallback.
-
-* Cells at even and odd flat indices are packed into two integers of half the
-  bit width.  The padded row width is odd, so every move (index +-1 or
-  +-width) flips the index parity: the frontier alternates between the two
-  packed sets and each expansion is three shifts, three ORs, one AND with the
-  side's cumulative availability mask and one XOR to remove the new cells.
-* Both frontiers are aligned to the even set first (a side whose start/exit
-  index is odd is expanded one layer).  Then each round expands the start side
-  eight layers and the end side eight layers, saving every intermediate layer.
-  The two cumulative visited sets are intersected once per round; before the
-  round they were disjoint, so a nonempty intersection proves the shortest
-  path lies inside the round.
-* When that happens, the saved layer sets are replayed in the exact
-  alternating single-layer order (A1, B1, A2, B2, ...).  A contact while
-  growing one side from layer d to d+1 pins the distance at
-  (d + 1) + other_depth, because the two visited balls were disjoint before.
-* Long corridor mazes are handed to the list BFS after two or six rounds when
-  a frontier has at most two cells; the list fallback is an exact adaptive
-  bidirectional BFS over visited marks only.
-"""
-
-import os
+_TRANS_BIT = bytes(49 if i in (46, 83, 69) else 48 for i in range(256))
 
 
-_BIT_TABLE = bytearray(b"1" * 256)
-_BIT_TABLE[35] = 48
-_BIT_TABLE = bytes(_BIT_TABLE)
-
-_MARK = bytearray(256)
-_MARK[35] = 1
-_MARK = bytes(_MARK)
-
-_EXTRA = 800
-
-
-def monotone(grid, width, start, exit_):
-    """A Manhattan-length path is optimal; find one with a capped monotone DFS."""
-    if start == exit_:
-        return 0
-    sr, sc = divmod(start, width)
-    er, ec = divmod(exit_, width)
-    dr = (er > sr) - (er < sr)
-    dc = (ec > sc) - (ec < sc)
-    if dr == 0 and dc == 0:
-        return None
-    man = abs(er - sr) + abs(ec - sc)
-    seen = bytearray(len(grid))
-    seen[start] = 1
-    stack = [start]
-    steps = 0
-    while stack:
-        index = stack.pop()
-        if index == exit_:
-            return man
-        row, col = divmod(index, width)
-        if dr and row != er:
-            nxt = index + dr * width
-            if grid[nxt] != 35 and not seen[nxt]:
-                seen[nxt] = 1
-                stack.append(nxt)
-        if dc and col != ec:
-            nxt = index + dc
-            if grid[nxt] != 35 and not seen[nxt]:
-                seen[nxt] = 1
-                stack.append(nxt)
-        steps += 1
-        if steps > 320:
-            return None
-    return None
-
-
-def _replay(a_s, b_s, sa_e, sa_o, sb_e, sb_o, da, db):
-    """Exact alternating replay of one eight-layer round from saved layers.
-
-    a_s[k] holds the start-side frontier at radius da + k + 1 and b_s[k] the
-    end-side frontier at radius db + k + 1 (both live in the odd set for k
-    even).  Contact while growing a side from layer d to d + 1 means the balls
-    were disjoint before, so the distance is pinned exactly.
-    """
-    base = da + db
-    for k in range(8):
-        ai = a_s[k]
-        if (k + 1) & 1:
-            if ai & sb_o:
-                return base + 2 * k + 1
-            sa_o |= ai
+def _greedy_manhattan(block, w, s0, e0):
+    """Zero-alloc diagonal-first Manhattan probe directly on raw bytes."""
+    sr, sc = divmod(s0, w)
+    er, ec = divmod(e0, w)
+    dr = er - sr
+    dc = ec - sc
+    ar = dr if dr >= 0 else -dr
+    ac = dc if dc >= 0 else -dc
+    h0 = ar + ac
+    if h0 <= 1:
+        return h0
+    step_r = w if dr > 0 else -w
+    step_c = 1 if dc > 0 else -1
+    u = s0
+    rr, cc = ar, ac
+    while rr or cc:
+        if cc >= rr:
+            if block[u + step_c] != 35:
+                u += step_c
+                cc -= 1
+            elif rr and block[u + step_r] != 35:
+                u += step_r
+                rr -= 1
+            else:
+                return 0
         else:
-            if ai & sb_e:
-                return base + 2 * k + 1
-            sa_e |= ai
-        bi = b_s[k]
-        if (k + 1) & 1:
-            if bi & sa_o:
-                return base + 2 * k + 2
-            sb_o |= bi
+            if block[u + step_r] != 35:
+                u += step_r
+                rr -= 1
+            elif cc and block[u + step_c] != 35:
+                u += step_c
+                cc -= 1
+            else:
+                return 0
+    return h0
+
+
+def list_adaptive(block, w, s0, e0):
+    """Exact adaptive bidirectional BFS with 128-step capped corridor zoom."""
+    pad = b"#" * w
+    g = bytearray(pad)
+    g += block
+    g += pad
+    s = s0 + w
+    e = e0 + w
+    g[s] = 101
+    g[e] = 102
+    q1 = [s]
+    q2 = [e]
+    d = 0
+    turn = 0
+    while q1 and q2:
+        l1 = len(q1)
+        l2 = len(q2)
+        if l1 == 1 and (l2 > 1 or turn == 0):
+            turn = 1
+            u = q1[0]
+            steps_left = 128
+            while steps_left:
+                steps_left -= 1
+                d += 1
+                v1 = u + 1
+                g1 = g[v1]
+                v2 = u - 1
+                g2 = g[v2]
+                v3 = u + w
+                g3 = g[v3]
+                v4 = u - w
+                g4 = g[v4]
+                if g1 == 102 or g2 == 102 or g3 == 102 or g4 == 102:
+                    return d
+                nxt = 0
+                cnt = 0
+                step = 0
+                if g1 == 46:
+                    g[v1] = 101
+                    nxt = v1
+                    cnt = 1
+                    step = 1
+                if g2 == 46:
+                    g[v2] = 101
+                    if cnt:
+                        q1 = [nxt, v2]
+                        if g3 == 46:
+                            g[v3] = 101
+                            q1.append(v3)
+                        if g4 == 46:
+                            g[v4] = 101
+                            q1.append(v4)
+                        break
+                    nxt = v2
+                    cnt = 1
+                    step = -1
+                if g3 == 46:
+                    g[v3] = 101
+                    if cnt:
+                        q1 = [nxt, v3]
+                        if g4 == 46:
+                            g[v4] = 101
+                            q1.append(v4)
+                        break
+                    nxt = v3
+                    cnt = 1
+                    step = w
+                if g4 == 46:
+                    g[v4] = 101
+                    if cnt:
+                        q1 = [nxt, v4]
+                        break
+                    nxt = v4
+                    cnt = 1
+                    step = -w
+                if cnt == 0:
+                    return -1
+                u = nxt
+                if step == 1 or step == -1:
+                    while g[u + step] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u += step
+                        g[u] = 101
+                        d += 1
+                else:
+                    while g[u + step] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u += step
+                        g[u] = 101
+                        d += 1
+            else:
+                q1 = [u]
+            continue
+
+        if l2 == 1:
+            turn = 0
+            u = q2[0]
+            steps_left = 128
+            while steps_left:
+                steps_left -= 1
+                d += 1
+                v1 = u + 1
+                g1 = g[v1]
+                v2 = u - 1
+                g2 = g[v2]
+                v3 = u + w
+                g3 = g[v3]
+                v4 = u - w
+                g4 = g[v4]
+                if g1 == 101 or g2 == 101 or g3 == 101 or g4 == 101:
+                    return d
+                nxt = 0
+                cnt = 0
+                step = 0
+                if g1 == 46:
+                    g[v1] = 102
+                    nxt = v1
+                    cnt = 1
+                    step = 1
+                if g2 == 46:
+                    g[v2] = 102
+                    if cnt:
+                        q2 = [nxt, v2]
+                        if g3 == 46:
+                            g[v3] = 102
+                            q2.append(v3)
+                        if g4 == 46:
+                            g[v4] = 102
+                            q2.append(v4)
+                        break
+                    nxt = v2
+                    cnt = 1
+                    step = -1
+                if g3 == 46:
+                    g[v3] = 102
+                    if cnt:
+                        q2 = [nxt, v3]
+                        if g4 == 46:
+                            g[v4] = 102
+                            q2.append(v4)
+                        break
+                    nxt = v3
+                    cnt = 1
+                    step = w
+                if g4 == 46:
+                    g[v4] = 102
+                    if cnt:
+                        q2 = [nxt, v4]
+                        break
+                    nxt = v4
+                    cnt = 1
+                    step = -w
+                if cnt == 0:
+                    return -1
+                u = nxt
+                if step == 1 or step == -1:
+                    while g[u + step] == 46 and g[u + w] < 46 and g[u - w] < 46:
+                        u += step
+                        g[u] = 102
+                        d += 1
+                else:
+                    while g[u + step] == 46 and g[u + 1] < 46 and g[u - 1] < 46:
+                        u += step
+                        g[u] = 102
+                        d += 1
+            else:
+                q2 = [u]
+            continue
+
+        if l1 <= l2:
+            d += 1
+            nq = []
+            push = nq.append
+            for u in q1:
+                v = u + 1
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 101
+                    push(v)
+                elif gv == 102:
+                    return d
+                v = u - 1
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 101
+                    push(v)
+                elif gv == 102:
+                    return d
+                v = u + w
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 101
+                    push(v)
+                elif gv == 102:
+                    return d
+                v = u - w
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 101
+                    push(v)
+                elif gv == 102:
+                    return d
+            q1 = nq
         else:
-            if bi & sa_e:
-                return base + 2 * k + 2
-            sb_e |= bi
-    return None
+            d += 1
+            nq = []
+            push = nq.append
+            for u in q2:
+                v = u + 1
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 102
+                    push(v)
+                elif gv == 101:
+                    return d
+                v = u - 1
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 102
+                    push(v)
+                elif gv == 101:
+                    return d
+                v = u + w
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 102
+                    push(v)
+                elif gv == 101:
+                    return d
+                v = u - w
+                gv = g[v]
+                if gv == 46:
+                    g[v] = 102
+                    push(v)
+                elif gv == 101:
+                    return d
+            q2 = nq
+    return -1
 
 
-def bit_bi8(grid, width, size, start, exit_, limit):
-    """Exact distance or -1; None asks the caller to use the list fallback."""
-    if start == exit_:
-        return 0
-    bits = grid.translate(_BIT_TABLE)
-    me = int(bits[0::2][::-1], 2)
-    mo = int(bits[1::2][::-1], 2)
-    m = width >> 1
+def bit_bi_cum8(block, r, c, s_raw, e_raw):
+    """Zero-XOR bidirectional cumulative parity-packed 8-step BFS."""
+    if (c + 1) & 1:
+        b = block
+        w = c + 1
+        s0 = s_raw
+        e0 = e_raw
+    else:
+        b = block.replace(b"\n", b"#\n")
+        w = c + 2
+        s0 = s_raw + s_raw // (c + 1)
+        e0 = e_raw + e_raw // (c + 1)
+    if len(b) & 1:
+        b += b"#"
+
+    half = len(b) >> 1
+    m = w >> 1
     m1 = m + 1
-    sp = start & 1
-    ep = exit_ & 1
-    fa = 1 << (start >> 1)
-    fb = 1 << (exit_ >> 1)
-    if sp:
-        aae = me
-        aao = mo ^ fa
-    else:
-        aae = me ^ fa
-        aao = mo
-    if ep:
-        abe = me
-        abo = mo ^ fb
-    else:
-        abe = me ^ fb
-        abo = mo
-    da = 0
-    db = 0
-    if sp:
-        fa = ((fa | (fa << 1) | (fa >> m)) | (fa << m1)) & aae
-        aae ^= fa
-        da = 1
-        if not fa:
-            return -1
-        if fa & (me ^ abe):
-            return 1
-    if ep:
-        fb = ((fb | (fb << 1) | (fb >> m)) | (fb << m1)) & abe
-        abe ^= fb
-        db = 1
-        if not fb:
-            return -1
-        if fb & (me ^ aae):
-            return da + 1
-    probe = size > 8000
-    batches = 0
-    while True:
-        aae0 = aae
-        aao0 = aao
-        abe0 = abe
-        abo0 = abo
-        fa = ((fa | (fa >> 1) | (fa >> m1)) | (fa << m)) & aao
-        aao ^= fa
-        s1 = fa
-        fa = ((fa | (fa << 1) | (fa >> m)) | (fa << m1)) & aae
-        aae ^= fa
-        s2 = fa
-        fa = ((fa | (fa >> 1) | (fa >> m1)) | (fa << m)) & aao
-        aao ^= fa
-        s3 = fa
-        fa = ((fa | (fa << 1) | (fa >> m)) | (fa << m1)) & aae
-        aae ^= fa
-        s4 = fa
-        fa = ((fa | (fa >> 1) | (fa >> m1)) | (fa << m)) & aao
-        aao ^= fa
-        s5 = fa
-        fa = ((fa | (fa << 1) | (fa >> m)) | (fa << m1)) & aae
-        aae ^= fa
-        s6 = fa
-        fa = ((fa | (fa >> 1) | (fa >> m1)) | (fa << m)) & aao
-        aao ^= fa
-        s7 = fa
-        fa = ((fa | (fa << 1) | (fa >> m)) | (fa << m1)) & aae
-        aae ^= fa
-        s8 = fa
-        fb = ((fb | (fb >> 1) | (fb >> m1)) | (fb << m)) & abo
-        abo ^= fb
-        e1 = fb
-        fb = ((fb | (fb << 1) | (fb >> m)) | (fb << m1)) & abe
-        abe ^= fb
-        e2 = fb
-        fb = ((fb | (fb >> 1) | (fb >> m1)) | (fb << m)) & abo
-        abo ^= fb
-        e3 = fb
-        fb = ((fb | (fb << 1) | (fb >> m)) | (fb << m1)) & abe
-        abe ^= fb
-        e4 = fb
-        fb = ((fb | (fb >> 1) | (fb >> m1)) | (fb << m)) & abo
-        abo ^= fb
-        e5 = fb
-        fb = ((fb | (fb << 1) | (fb >> m)) | (fb << m1)) & abe
-        abe ^= fb
-        e6 = fb
-        fb = ((fb | (fb >> 1) | (fb >> m1)) | (fb << m)) & abo
-        abo ^= fb
-        e7 = fb
-        fb = ((fb | (fb << 1) | (fb >> m)) | (fb << m1)) & abe
-        abe ^= fb
-        e8 = fb
-        sa_e = me ^ aae
-        sa_o = mo ^ aao
-        sb_e = me ^ abe
-        sb_o = mo ^ abo
-        if (sa_e & sb_e) | (sa_o & sb_o):
-            found = _replay(
-                (s1, s2, s3, s4, s5, s6, s7, s8),
-                (e1, e2, e3, e4, e5, e6, e7, e8),
-                me ^ aae0,
-                mo ^ aao0,
-                me ^ abe0,
-                mo ^ abo0,
-                da,
-                db,
-            )
-            if found is not None:
-                return found
-            return None
-        if not fa or not fb:
-            return -1
-        da += 8
-        db += 8
-        batches += 1
-        if da + db >= limit:
-            return None
-        if probe and (batches == 2 or batches == 6):
-            if fa.bit_count() <= 2 or fb.bit_count() <= 2:
-                return None
+    sp = s0 & 1
+    ep = e0 & 1
+    sb = 1 << (half - 1 - (s0 >> 1))
+    eb = 1 << (half - 1 - (e0 >> 1))
+    me = int(b[0::2].translate(_TRANS_BIT), 2)
+    mo = int(b[1::2].translate(_TRANS_BIT), 2)
 
-
-def list_adaptive(grid, width, start, exit_):
-    """Exact adaptive bidirectional BFS using visited marks only.
-
-    Walls are pre-marked in both visited arrays, so the inner loop needs one
-    lookup per neighbour.  The two balls are disjoint before each expansion;
-    a contact while growing one ball from layer d to d+1 therefore pins the
-    distance at d + other_depth + 1.
-    """
-    if start == exit_:
-        return 0
-    marked = grid.translate(_MARK)
-    sa = bytearray(marked)
-    sb = bytearray(marked)
-    sa[start] = 1
-    sb[exit_] = 1
-    front_a = [start]
-    front_b = [exit_]
-    da = 0
-    db = 0
-    w = width
-    while True:
-        if len(front_a) <= len(front_b):
-            nxt = []
-            push = nxt.append
-            da += 1
-            for i in front_a:
-                nb = i - w
-                if not sa[nb]:
-                    if sb[nb]:
-                        return da + db
-                    sa[nb] = 1
-                    push(nb)
-                nb = i + w
-                if not sa[nb]:
-                    if sb[nb]:
-                        return da + db
-                    sa[nb] = 1
-                    push(nb)
-                nb = i - 1
-                if not sa[nb]:
-                    if sb[nb]:
-                        return da + db
-                    sa[nb] = 1
-                    push(nb)
-                nb = i + 1
-                if not sa[nb]:
-                    if sb[nb]:
-                        return da + db
-                    sa[nb] = 1
-                    push(nb)
-            if not nxt:
-                return -1
-            front_a = nxt
+    d = 0
+    if sp != ep:
+        if sp == 0:
+            sb = ((sb | (sb << 1) | (sb >> m)) | (sb << m1)) & mo
         else:
-            nxt = []
-            push = nxt.append
-            db += 1
-            for i in front_b:
-                nb = i - w
-                if not sb[nb]:
-                    if sa[nb]:
-                        return da + db
-                    sb[nb] = 1
-                    push(nb)
-                nb = i + w
-                if not sb[nb]:
-                    if sa[nb]:
-                        return da + db
-                    sb[nb] = 1
-                    push(nb)
-                nb = i - 1
-                if not sb[nb]:
-                    if sa[nb]:
-                        return da + db
-                    sb[nb] = 1
-                    push(nb)
-                nb = i + 1
-                if not sb[nb]:
-                    if sa[nb]:
-                        return da + db
-                    sb[nb] = 1
-                    push(nb)
-            if not nxt:
+            sb = ((sb | (sb >> 1) | (sb >> m1)) | (sb << m)) & me
+        if not sb:
+            return -1
+        if sb & eb:
+            return 1
+        d = 1
+        sp = ep
+
+    do_probe = len(b) > 4000
+    batches = 0
+
+    if sp == 0:
+        while True:
+            ps = sb
+            o = ((sb | (sb << 1) | (sb >> m)) | (sb << m1)) & mo
+            s2 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((s2 | (s2 << 1) | (s2 >> m)) | (s2 << m1)) & mo
+            s4 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((s4 | (s4 << 1) | (s4 >> m)) | (s4 << m1)) & mo
+            s6 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((s6 | (s6 << 1) | (s6 >> m)) | (s6 << m1)) & mo
+            sb = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            if sb & eb:
+                if s4 & eb:
+                    return d + 2 if (s2 & eb) else d + 4
+                return d + 6 if (s6 & eb) else d + 8
+            if sb == ps:
                 return -1
-            front_b = nxt
+            d += 8
+
+            pe = eb
+            o = ((eb | (eb << 1) | (eb >> m)) | (eb << m1)) & mo
+            e2 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((e2 | (e2 << 1) | (e2 >> m)) | (e2 << m1)) & mo
+            e4 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((e4 | (e4 << 1) | (e4 >> m)) | (e4 << m1)) & mo
+            e6 = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            o = ((e6 | (e6 << 1) | (e6 >> m)) | (e6 << m1)) & mo
+            eb = ((o | (o >> 1) | (o >> m1)) | (o << m)) & me
+            if sb & eb:
+                if sb & e4:
+                    return d + 2 if (sb & e2) else d + 4
+                return d + 6 if (sb & e6) else d + 8
+            if eb == pe:
+                return -1
+            d += 8
+
+            batches += 1
+            if do_probe and (batches == 2 or batches == 6):
+                if (sb ^ ps).bit_count() <= 8 and (eb ^ pe).bit_count() <= 8:
+                    return -2
+    else:
+        while True:
+            ps = sb
+            e = ((sb | (sb >> 1) | (sb >> m1)) | (sb << m)) & me
+            s2 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((s2 | (s2 >> 1) | (s2 >> m1)) | (s2 << m)) & me
+            s4 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((s4 | (s4 >> 1) | (s4 >> m1)) | (s4 << m)) & me
+            s6 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((s6 | (s6 >> 1) | (s6 >> m1)) | (s6 << m)) & me
+            sb = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            if sb & eb:
+                if s4 & eb:
+                    return d + 2 if (s2 & eb) else d + 4
+                return d + 6 if (s6 & eb) else d + 8
+            if sb == ps:
+                return -1
+            d += 8
+
+            pe = eb
+            e = ((eb | (eb >> 1) | (eb >> m1)) | (eb << m)) & me
+            e2 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((e2 | (e2 >> 1) | (e2 >> m1)) | (e2 << m)) & me
+            e4 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((e4 | (e4 >> 1) | (e4 >> m1)) | (e4 << m)) & me
+            e6 = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            e = ((e6 | (e6 >> 1) | (e6 >> m1)) | (e6 << m)) & me
+            eb = ((e | (e << 1) | (e >> m)) | (e << m1)) & mo
+            if sb & eb:
+                if sb & e4:
+                    return d + 2 if (sb & e2) else d + 4
+                return d + 6 if (sb & e6) else d + 8
+            if eb == pe:
+                return -1
+            d += 8
+
+            batches += 1
+            if do_probe and (batches == 2 or batches == 6):
+                if (sb ^ ps).bit_count() <= 8 and (eb ^ pe).bit_count() <= 8:
+                    return -2
 
 
 def solve(data):
-    tokens = data.split()
-    count = int(tokens[0])
-    position = 1
-    answers = []
+    if b"\r" in data:
+        data = data.replace(b"\r", b"")
+    if not data.endswith(b"\n"):
+        data += b"\n"
+
+    nl = data.find(b"\n")
+    count = int(data[:nl])
+    pos = nl + 1
+    out = []
+    append = out.append
 
     for _ in range(count):
-        rows = int(tokens[position])
-        width = int(tokens[position + 1])
-        position += 2
-        padded_width = width + 2
-        if padded_width & 1:
-            grid = (
-                b"#" * padded_width
-                + b"#"
-                + b"##".join(tokens[position : position + rows])
-                + b"#"
-                + b"#" * padded_width
-            )
-        else:
-            padded_width += 1
-            grid = (
-                b"#" * padded_width
-                + b"#"
-                + b"###".join(tokens[position : position + rows])
-                + b"##"
-                + b"#" * padded_width
-            )
-        position += rows
+        nl = data.find(b"\n", pos)
+        sp = data.find(b" ", pos, nl)
+        r = int(data[pos:sp])
+        c = int(data[sp + 1:nl])
+        pos = nl + 1
+        w = c + 1
+        blen = r * w
+        block = data[pos:pos + blen]
+        pos += blen
 
-        start = grid.find(83)
-        exit_ = grid.find(69)
-        limit = rows + padded_width + _EXTRA
-        answer = None
-        if exit_ == start - 1 or exit_ == start + 1 or exit_ == start - padded_width or exit_ == start + padded_width:
-            answer = 1
-        elif grid[start - 1] == 35 and grid[start + 1] == 35 and grid[start - padded_width] == 35 and grid[start + padded_width] == 35:
-            answer = -1
-        elif grid[exit_ - 1] == 35 and grid[exit_ + 1] == 35 and grid[exit_ - padded_width] == 35 and grid[exit_ + padded_width] == 35:
-            answer = -1
-        if answer is None and grid.count(35) * 5 <= len(grid):
-            answer = monotone(grid, padded_width, start, exit_)
-        if answer is None and start != exit_:
-            answer = bit_bi8(grid, padded_width, len(grid), start, exit_, limit)
-        if answer is None:
-            answer = list_adaptive(grid, padded_width, start, exit_)
-        answers.append(str(answer))
+        s0 = block.find(83)
+        e0 = block.find(69)
+        diff = e0 - s0
+        if diff == 1 or diff == -1 or diff == w or diff == -w:
+            append("1")
+            continue
 
-    return "\n".join(answers)
+        gm = _greedy_manhattan(block, w, s0, e0)
+        if gm:
+            append(str(gm))
+            continue
+
+        ans = bit_bi_cum8(block, r, c, s0, e0)
+        if ans == -2:
+            ans = list_adaptive(block, w, s0, e0)
+        append(str(ans))
+
+    return "\n".join(out)
