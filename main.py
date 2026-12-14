@@ -3,6 +3,11 @@
 import os
 from array import array
 
+try:
+    from fast import solve as _fast_solve
+except Exception:
+    _fast_solve = None
+
 
 try:
     _TYPECODE = "h" if array("h").itemsize == 2 else "i"
@@ -267,6 +272,11 @@ def list_shortest(grid, width, start, exit_):
 
 
 def solve(data):
+    if _fast_solve is not None:
+        try:
+            return _fast_solve(data)
+        except Exception:
+            pass
     tokens = data.split()
     count = int(tokens[0])
     position = 1
