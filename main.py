@@ -27,23 +27,24 @@ def _base_grid(grid):
         buffer[index::bytes_per] = b"\xff" * size
     base = array(_TYPECODE)
     base.frombytes(buffer)
-    return base
+    return base.tolist()
 
 
 def shortest_path(grid, width, start, exit_):
     """Bidirectional BFS over flat indices on a wall-padded grid.
 
     The distance skeleton marks open cells with -1 and walls with -2, so no
-    separate wall lookup is needed. Two signed 16-bit arrays hold the forward
-    and backward distances. The smaller frontier is expanded one full level at
-    a time and any crossing records the total path length.
+    separate wall lookup is needed. Two plain lists hold the forward and
+    backward distances; list indexing beats the array module on this hot loop.
+    The smaller frontier is expanded one full level at a time and any crossing
+    records the total path length.
     """
     if start == exit_:
         return 0
 
     base = _base_grid(grid)
-    forward = array(_TYPECODE, base)
-    backward = array(_TYPECODE, base)
+    forward = base.copy()
+    backward = base.copy()
     forward[start] = 0
     backward[exit_] = 0
     front = [start]
