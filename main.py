@@ -1,7 +1,6 @@
 """Solver for the 64-Maze Blitz batch format."""
 
 import os
-from array import array
 
 try:
     from fast import solve as _fast_solve
@@ -9,28 +8,26 @@ except Exception:
     _fast_solve = None
 
 
-try:
-    _TYPECODE = "h" if array("h").itemsize == 2 else "i"
-except (ValueError, OverflowError):
-    _TYPECODE = "i"
-
-_ITEMSIZE = array(_TYPECODE).itemsize
-
-_TABLE = bytearray([255]) * 256
-_TABLE[35] = 254
-_TABLE = bytes(_TABLE)
-
-
 def _base_grid(grid):
-    """Build a distance skeleton: open cells -1, walls -2."""
+    """Build a distance skeleton: open cells -1, walls -2 (fallback only)."""
+    from array import array
+
+    try:
+        typecode = "h" if array("h").itemsize == 2 else "i"
+    except (ValueError, OverflowError):
+        typecode = "i"
+    itemsize = array(typecode).itemsize
+    table = bytearray([255]) * 256
+    table[35] = 254
+    table = bytes(table)
+
     size = len(grid)
-    bytes_per = _ITEMSIZE
-    tagged = grid.translate(_TABLE)
-    buffer = bytearray(size * bytes_per)
-    buffer[0::bytes_per] = tagged
-    for index in range(1, bytes_per):
-        buffer[index::bytes_per] = b"\xff" * size
-    base = array(_TYPECODE)
+    tagged = grid.translate(table)
+    buffer = bytearray(size * itemsize)
+    buffer[0::itemsize] = tagged
+    for index in range(1, itemsize):
+        buffer[index::itemsize] = b"\xff" * size
+    base = array(typecode)
     base.frombytes(buffer)
     return base.tolist()
 
