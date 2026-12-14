@@ -1,7 +1,8 @@
-"""Solver for the 64-Maze Blitz batch format (bitboard BFS with a list fallback)."""
+"""Solver for the 64-Maze Blitz batch format."""
 
 import os
 from array import array
+
 
 try:
     _TYPECODE = "h" if array("h").itemsize == 2 else "i"
@@ -14,10 +15,6 @@ _TABLE = bytearray([255]) * 256
 _TABLE[35] = 254
 _TABLE = bytes(_TABLE)
 
-_BIT_TABLE = bytearray(b"1" * 256)
-_BIT_TABLE[35] = 48
-_BIT_TABLE = bytes(_BIT_TABLE)
-
 
 def _base_grid(grid):
     """Build a distance skeleton: open cells -1, walls -2."""
@@ -27,11 +24,50 @@ def _base_grid(grid):
     buffer = bytearray(size * bytes_per)
     buffer[0::bytes_per] = tagged
     for index in range(1, bytes_per):
-        buffer[index::bytes_per] = bytes([255]) * size
+        buffer[index::bytes_per] = b"\xff" * size
     base = array(_TYPECODE)
     base.frombytes(buffer)
     return base.tolist()
 
+
+
+"""Solver: unidirectional bitboard BFS with a list fallback."""
+
+import os
+
+
+_BIT_TABLE = bytearray(b"1" * 256)
+_BIT_TABLE[35] = 48
+_BIT_TABLE = bytes(_BIT_TABLE)
+
+
+def bit_shortest(grid, width, start, exit_, limit):
+    """One frontier, one big integer; exact distance by layer count."""
+    if start == exit_:
+        return 0
+    size = len(grid)
+    open_mask = int(grid.translate(_BIT_TABLE), 2)
+    shift = size - 1
+    exit_bit = 1 << (shift - exit_)
+    front = 1 << (shift - start)
+    seen = front
+    avail = open_mask ^ front
+    depth = 0
+    stall = 0
+    while front:
+        if front & exit_bit:
+            return depth
+        depth += 1
+        if depth > limit or stall >= 24:
+            return None
+        front = ((front << 1) | (front >> 1) | (front << width) | (front >> width)) & avail
+        if front.bit_count() <= 3:
+            stall += 1
+        else:
+            stall = 0
+        seen |= front
+        avail ^= front
+    return -1
 
 
 def list_shortest(grid, width, start, exit_):
@@ -182,72 +218,6 @@ def list_shortest(grid, width, start, exit_):
 
             depth_back = depth
             back = nxt
-
-    return best
-
-
-
-
-def bit_shortest(grid, width, start, exit_, limit):
-    """Bidirectional BFS over one padded big integer of open cells."""
-    if start == exit_:
-        return 0
-
-    size = len(grid)
-    open_mask = int(grid.translate(_BIT_TABLE), 2)
-    shift = size - 1
-
-    forward = 1 << (shift - start)
-    backward = 1 << (shift - exit_)
-    seen_f = forward
-    seen_b = backward
-    avail_f = open_mask ^ forward
-    avail_b = open_mask ^ backward
-    layers_f = [forward]
-    layers_b = [backward]
-    depth_f = 0
-    depth_b = 0
-    best = -1
-
-    stall = 0
-    while forward and backward:
-        if best >= 0 and depth_f + depth_b >= best:
-            break
-        if depth_f + depth_b > limit or stall >= 24:
-            return None
-
-        if forward.bit_count() <= backward.bit_count():
-            depth_f += 1
-            nxt = ((forward << 1) | (forward >> 1) | (forward << width) | (forward >> width)) & avail_f
-            hit = nxt & seen_b
-            if hit:
-                for d, layer in enumerate(layers_b):
-                    if hit & layer:
-                        candidate = depth_f + d
-                        if best < 0 or candidate < best:
-                            best = candidate
-                        break
-            seen_f |= nxt
-            avail_f ^= nxt
-            layers_f.append(nxt)
-            forward = nxt
-            stall = stall + 1 if max(nxt.bit_count(), backward.bit_count()) <= 3 else 0
-        else:
-            depth_b += 1
-            nxt = ((backward << 1) | (backward >> 1) | (backward << width) | (backward >> width)) & avail_b
-            hit = nxt & seen_f
-            if hit:
-                for d, layer in enumerate(layers_f):
-                    if hit & layer:
-                        candidate = depth_b + d
-                        if best < 0 or candidate < best:
-                            best = candidate
-                        break
-            seen_b |= nxt
-            avail_b ^= nxt
-            layers_b.append(nxt)
-            backward = nxt
-            stall = stall + 1 if max(nxt.bit_count(), forward.bit_count()) <= 3 else 0
 
     return best
 
